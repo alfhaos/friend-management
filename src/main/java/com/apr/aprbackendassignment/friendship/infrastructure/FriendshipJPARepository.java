@@ -62,8 +62,6 @@ public interface FriendshipJPARepository extends JpaRepository<Friendship, UUID>
             @Param("before") LocalDateTime before,
             Pageable pageable);
 
-    Page<Friendship> findByReceiverIdAndStatus(Long id, FRIENDSHIP_STATUS status, Pageable pageable);
-
     @Query("""
     SELECT COUNT(f)
     FROM Friendship f

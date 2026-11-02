@@ -1,7 +1,7 @@
 package com.apr.aprbackendassignment.friendship.presentation;
 
-import com.apr.aprbackendassignment.common.exception.CommException;
-import com.apr.aprbackendassignment.common.response.CommResponseStatus;
+import com.apr.aprbackendassignment.friendship.domain.FriendshipError;
+import com.apr.aprbackendassignment.friendship.domain.FriendshipException;
 import com.apr.aprbackendassignment.user.domain.Users;
 import com.apr.aprbackendassignment.support.IntegrationTestSupport;
 import com.apr.aprbackendassignment.friendship.application.FriendRequestFacade;
@@ -105,22 +105,6 @@ class FriendFailureApiTest extends IntegrationTestSupport {
     }
 
     @Test
-    void returnsConflictForDevelopmentDatabaseDirectionalConstraint() throws Exception {
-        Users requester = fixture.user("requester");
-        Users receiver = fixture.user("receiver");
-        SQLException cause = new SQLException("duplicate key", "23505");
-        doThrow(new DataIntegrityViolationException("directional pair conflict",
-                new ConstraintViolationException("directional pair conflict", cause,
-                        "uk8pnm9rovglqfddxo47d2afm35")))
-                .when(facade).requestFriend(anyLong(), anyLong());
-
-        mockMvc.perform(request(requester, receiver))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("FRIEND_REQUEST_CONFLICT"));
-        assertThat(friendships.count()).isZero();
-    }
-
-    @Test
     void returnsServiceUnavailableForDatabaseConnectionFailure() throws Exception {
         Users requester = fixture.user("requester");
         Users receiver = fixture.user("receiver");
@@ -173,7 +157,7 @@ class FriendFailureApiTest extends IntegrationTestSupport {
     void returnsGenericServerMessageForInterruptedLock() throws Exception {
         Users requester = fixture.user("requester");
         Users receiver = fixture.user("receiver");
-        doThrow(new CommException(CommResponseStatus.LOCK_INTERRUPTED))
+        doThrow(new FriendshipException(FriendshipError.LOCK_INTERRUPTED))
                 .when(facade).requestFriend(anyLong(), anyLong());
 
         mockMvc.perform(request(requester, receiver))

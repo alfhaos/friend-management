@@ -40,9 +40,8 @@ class PostgreSqlSchemaScriptTest {
                 insertFriendship(connection, "REQUESTED", 1, 2);
                 insertFriendship(connection, "ACCEPTED", 1, 3);
                 insertFriendship(connection, "REJECTED", 1, 4);
-                insertFriendship(connection, "BLOCKED", 1, 5);
 
-                assertThat(count(connection, "SELECT COUNT(*) FROM friendship")).isEqualTo(4);
+                assertThat(count(connection, "SELECT COUNT(*) FROM friendship")).isEqualTo(3);
                 assertThatThrownBy(() -> insertFriendship(connection, "UNKNOWN", 2, 3))
                         .isInstanceOf(SQLException.class);
                 assertThatThrownBy(() -> insertFriendship(connection, "REQUESTED", 2, 1))

@@ -15,7 +15,7 @@ CREATE TABLE friendship (
     requested_at timestamp(6) without time zone,
     approved_at timestamp(6) without time zone,
     CONSTRAINT friendship_status_check
-        CHECK (status IN ('REQUESTED', 'ACCEPTED', 'REJECTED', 'BLOCKED')),
+        CHECK (status IN ('REQUESTED', 'ACCEPTED', 'REJECTED')),
     CONSTRAINT friendship_requester_id_receiver_id_key UNIQUE (requester_id, receiver_id),
     CONSTRAINT fk_friendship_receiver FOREIGN KEY (receiver_id) REFERENCES users (user_id),
     CONSTRAINT fk_friendship_requester FOREIGN KEY (requester_id) REFERENCES users (user_id)

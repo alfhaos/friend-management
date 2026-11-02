@@ -35,7 +35,9 @@ import java.util.UUID;
 @Entity
 @Table(name = "FRIENDSHIP",
         uniqueConstraints = {
-                @UniqueConstraint(columnNames = {"requester_id", "receiver_id"})
+                // Named so the advice can recognise the violation without a Hibernate-generated hash.
+                @UniqueConstraint(name = "friendship_requester_id_receiver_id_key",
+                        columnNames = {"requester_id", "receiver_id"})
         })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Friendship extends CommTimeEntity {

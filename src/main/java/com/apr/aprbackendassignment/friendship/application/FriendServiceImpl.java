@@ -116,12 +116,8 @@ public class FriendServiceImpl implements FriendService {
     @Transactional
     @Override
     public void requestAccept(Long xUserId, UUID requestId) {
+        // 수신자 검증은 findLockedRequest가 잠금 전에 이미 수행한다.
         Friendship friendship = findLockedRequest(xUserId, requestId);
-
-        // 수신자가 아닌 경우 예외 처리
-        if (!friendship.getReceiver().getId().equals(xUserId)) {
-            throw new FriendshipException(FriendshipError.ONLY_RECEIVER_CAN_PROCESS);
-        }
 
         if (friendship.getStatus() != FRIENDSHIP_STATUS.REQUESTED) {
             throw new FriendshipException(FriendshipError.REQUEST_STATUS_ERROR);
@@ -147,12 +143,9 @@ public class FriendServiceImpl implements FriendService {
     @Transactional
     @Override
     public void requestReject(Long xUserId, UUID requestId) {
+        // 수신자 검증은 findLockedRequest가 잠금 전에 이미 수행한다.
         Friendship friendship = findLockedRequest(xUserId, requestId);
 
-        // 수신자가 아닌 경우 예외 처리
-        if (!friendship.getReceiver().getId().equals(xUserId)) {
-            throw new FriendshipException(FriendshipError.ONLY_RECEIVER_CAN_PROCESS);
-        }
         // 요청 상태가 REQUEST가 아닐 경우 예외 처리
         if(!friendship.getStatus().equals(FRIENDSHIP_STATUS.REQUESTED)) {
             throw new FriendshipException(FriendshipError.REQUEST_STATUS_ERROR);

@@ -1,6 +1,5 @@
 package com.apr.aprbackendassignment.common.advice;
 
-import com.apr.aprbackendassignment.common.exception.CommException;
 import com.apr.aprbackendassignment.friendship.domain.FriendshipError;
 import com.apr.aprbackendassignment.friendship.domain.FriendshipException;
 import com.apr.aprbackendassignment.common.exception.InvalidRequestException;
@@ -34,22 +33,12 @@ import java.sql.SQLException;
  *  - RestControllerAdvice 어노테이션을 사용하여 모든 컨트롤러에서 발생하는 예외를 처리
  *
  * 주요 기능
- *  - 커스텀 예외 처리: CommException 발생 시 적절한 HTTP 상태 코드와 응답 메시지를 반환
+ *  - 업무 예외 처리: FriendshipException 발생 시 적절한 HTTP 상태 코드와 응답 메시지를 반환
  * =====================================================
  */
 @RestControllerAdvice
 @Slf4j
 public class CommExceptionControllerAdvice {
-    // 커스텀 예외 처리
-    @ExceptionHandler(CommException.class)
-    public ResponseEntity<CommResponse<?>> handleBaseException(CommException e) {
-
-        CommResponseStatus status = e.getStatus();
-
-        return ResponseEntity
-                .status(status.getHttpStatus())
-                .body(CommResponse.error(status));
-    }
 
     @ExceptionHandler(FriendshipException.class)
     public ResponseEntity<CommResponse<?>> handleFriendshipException(FriendshipException e) {
@@ -134,7 +123,6 @@ public class CommExceptionControllerAdvice {
 
     private boolean isFriendshipUniqueConstraint(String constraintName) {
         return "ux_friendship_active_pair".equals(constraintName)
-                || "uk8pnm9rovglqfddxo47d2afm35".equals(constraintName)
                 || "friendship_requester_id_receiver_id_key".equals(constraintName);
     }
 
