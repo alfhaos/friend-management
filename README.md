@@ -1,81 +1,86 @@
-# 목표 시스템
-친구 관리 시스템 구축
+# 친구 관리 시스템
 
-사용자 인증 기능이 없기에 목록 조회 API는 기본적으로 사용자 아이디 (1L)을 기준으로 조회합니다.
+친구 신청·수락·거절과 친구 목록 조회를 구현한 Java/Spring Boot 개인 프로젝트입니다. 서로 교차하는 친구 신청은 동일한 Redis 락으로 처리합니다.
 
-## 🛠 기술 스택
-- **언어**: Java 21
-- **프레임워크**: Spring Boot 3.5.9
-- **데이터베이스**: H2 Database 2.4.240
-- **동시성/캐시**: Redis 7.4.2 (Redisson)
-- **빌드 도구**: Gradle 8.6
-- **ORM**: Spring Data JPA / Hibernate
+[대표 시나리오](#대표-시나리오) · [핵심 설계와 검증](#핵심-설계와-검증) · [실행 및 테스트](#실행-및-테스트)
 
+## 대표 시나리오
 
-## 🚀 아키텍처 구성도
-![architecture.png](architecture.png)
-## 🚀 핵심 설계 전략 및 문제 해결
+예를 들어 사용자 1이 사용자 2에게 친구를 신청하면 관계가 `REQUESTED`로 저장됩니다. 수신자 2가 요청 ID로 수락하면 `ACCEPTED`로 바뀌고, 수락된 관계는 친구 목록 조회 대상이 됩니다.
 
-### 1. 동시성 제어: Redis 분산 락 & Facade 패턴
-* **문제 배경**: 친구 신청 시 A→B, B→A가 동시에 발생하는 경우, DB 유니크 제약만으로는 트랜잭션 격리 수준에 따라 중복 데이터가 생성되는 'Race Condition'이 발생할 수 있습니다.
-* **해결 전략**: Redisson의 분산 락을 도입하여 동일 사용자 쌍의 요청을 직렬화했습니다.
-* **Facade 패턴 적용**: `@Transactional`은 메서드 종료 후 커밋을 수행하므로, 락 해제가 커밋보다 먼저 일어나 정합성이 깨지는 것을 방지하기 위해 락의 범위를 트랜잭션 외부로 감싸는 Facade 레이어를 별도로 구축했습니다.
+```http
+POST /api/friends/request
+X-User-Id: 1
+Content-Type: application/json
 
+{"targetUserId": 2}
+```
 
-### 2. 요청 제한(Rate Limit): Redis 기반 Token Bucket
-* **해결 전략**: Redis의 `RRateLimiter`를 사용하여 Token Bucket 기반 요청 제한을 구현했습니다.
-* **설계**: 단일 서버에 종속적인 인메모리 방식과 달리, 분산 서버 환경에서도 모든 인스턴스가 동일한 요청 카운트를 공유하여 일관된 정책 적용이 가능합니다.
+아래 예시는 시나리오의 요청 형식입니다. 현재 기본 브랜치의 빌드 상태는 [실행 및 테스트](#실행-및-테스트)를 참고하세요.
 
+## 구조와 처리 흐름
 
-### 3. 데이터 모델링 및 조회 최적화
-* **단일 레코드 양방향 구조**: 친구 관계를 (A, B) 단일 레코드로 저장하여 저장 공간을 효율화하고, 조회 시 `requester`와 `receiver`를 동시에 탐색하여 논리적인 양방향 관계를 구현했습니다.
-* **상태 관리**: 친구 관계의 상태를 `REQUESTED`, `ACCEPTED`, `REJECTED`로 구분하여 다양한 비즈니스 로직을 명확히 처리할 수 있도록 설계했습니다.
+![아키텍처 구성도](portfolio-architecture.png)
 
-## 📋 API 명세 요약
-| 기능 | 메서드 | 엔드포인트 | 특징 |
-|:--- |:---:|:--- |:--- |
-| 친구 목록 조회 | `GET` | `/api/friends` | ACCEPTED 상태인 관계만 페이징 조회 |
-| 받은 요청 목록 | `GET` | `/api/friends/requests` | 기간 필터(1d, 7d, 30d 등) 지원 |
-| 친구 신청 | `POST` | `/api/friends/request` | 분산 락 및 Rate Limit 적용 |
-| 요청 수락 | `POST` | `/api/friends/accept/{requestId}` | 수락 전 최대 친구 수 검증 |
-| 요청 거절 | `POST` | `/api/friends/reject/{requestId}` | 거절 후 재신청 가능 구조 |
+기술 아이콘 출처 [Devicon](https://github.com/devicons/devicon) · [H2](https://github.com/h2database/h2database)
 
+친구 신청은 `LimitInterceptor → FriendController → FriendRequestFacade → FriendService → JPA → H2` 순서로 처리합니다. 목록 조회와 수락·거절은 컨트롤러가 서비스를 직접 호출합니다.
 
-## 📋 API 명세 상세 정리
-- 친구 목록 조회:
-  - 친구 관계 상태가 ACCEPTED인 항목만 페이징 처리하여 반환.
-  - response의 'user_id' 필드에는 친구의 사용자 ID 응답, from_user_id 및 to_user_id는 각각 발신자, 수신자로 구분하였습니다.
-  - approved_at 응답 필드는 updated_time과 동일한 값입니다.
-  
-- 받은 요청 목록:
-  - `window` 쿼리 파라미터로 기간 필터 적용(1d, 7d, 30d, 90d, over).
-  - 페이징 파라미터는 page(0-based), maxSize(1~100), sort(field,dir) 형식으로 받습니다.
-  - response의 `request_id`는 Friendship의 UUID, `request_user_id`는 요청자 ID, `requestedAt`은 created_time 값입니다.
-  - `window=over`일 때는 기간 제한 없이 전체 요청을 조회합니다.
-  
-- 친구 신청:
-  - 요청 헤더 `X-user-Id`와 body의 `targetUserId`로 요청자/대상자를 구분합니다.
-  - 동일 요청이 존재하면 에러를 반환하며, REJECTED 이력이 있으면 REQUESTED 상태로 갱신하고 요청 시간을 업데이트합니다.
-  - 분산 락으로 동시 요청 중복 생성 방지, 요청당 Rate Limit(기본: 1초 10회)이 적용됩니다.
-  - 자기 자신에게 요청한 경우 에러를 반환합니다.
-  
-- 요청 수락:
-  - 요청 헤더 `X-user-Id`는 수신자여야 하며, 본인 수신 요청만 처리 가능합니다.
-  - REQUESTED 상태에서만 수락 가능하며, 수락 시 상태가 ACCEPTED로 변경됩니다.
-  - 수락 전 요청자/수신자 모두 친구 수 제한(max-friend) 검증을 수행합니다.
-  
-- 요청 거절:
-  - 요청 헤더 `X-user-Id`는 수신자여야 하며, 본인 수신 요청만 처리 가능합니다.
-  - REQUESTED 상태에서만 거절 가능하며, 거절 시 상태가 REJECTED로 변경됩니다.
-  - 거절된 요청은 이후 동일 사용자 간 재신청이 가능합니다.
+**기술 스택**
 
-## 🛠 실행 방법
-1. **애플리케이션 실행**:
-   ```bash
-   ./gradlew bootRun
-Swagger UI: http://localhost:8080/swagger-ui.html
+Java 21, Spring Boot 3.5.9, Gradle, Spring Data JPA, H2, Redis/Redisson, springdoc, JUnit 5/MockMvc
 
-## 🔍 Troubleshooting
-이슈: Service 레이어 내에서 @Transactional과 락을 함께 사용 시, 락 해제 후 커밋 전 찰나의 순간에 중복 요청이 통과되는 현상 발견.
+## 핵심 설계와 검증
 
-해결: 락 획득/해제 로직을 트랜잭션이 없는 Facade 레이어로 분리하여, [락 획득 -> 트랜잭션 시작 -> 커밋 -> 락 해제] 순서를 보장함으로써 데이터 정합성 완벽 확보.
+### 사용자 쌍 단위 분산 락
+
+초기 구조에서는 서비스 트랜잭션이 커밋되기 전에 락이 해제될 수 있었습니다. DB 유니크 제약의 대상은 `(requester_id, receiver_id)`입니다. A→B와 B→A는 컬럼 값의 순서가 다르므로 이 제약만으로 두 방향을 하나의 관계로 취급하기 어렵습니다. [RedisLockUtil.java](src/main/java/com/apr/aprbackendassignment/util/RedisLockUtil.java)은 작은 ID를 앞에 둔 `lock:friendship:{minId}:{maxId}` 키를 만들고, 서비스는 두 방향에서 기존 관계를 조회합니다.
+
+[FriendRequestFacade.java](src/main/java/com/apr/aprbackendassignment/util/FriendRequestFacade.java)는 트랜잭션 서비스 호출 전에 락을 획득하고, 호출이 반환되면 `finally`에서 소유 중인 락을 해제합니다. 신청 트랜잭션의 커밋·롤백을 락 해제보다 앞에 두는 구조입니다. 락 대기 시간은 5초, 임대 시간은 10초입니다. [동시 신청 테스트](src/test/java/com/apr/aprbackendassignment/service/impl/FriendServiceImplTest.java)는 두 방향의 신청을 동시에 호출합니다. 현재 단언은 한 사용자가 포함된 대기 요청 수를 확인합니다.
+
+### 요청 제한과 관계 상태
+
+- 신청 경로에만 Redisson `RRateLimiter`를 적용합니다. 기본값은 같은 요청자 기준 1초에 10회이며 초과하면 HTTP 429를 반환합니다.
+- 관계 한 행에 요청자·수신자·상태를 저장합니다. 현재 서비스의 상태 변경은 `REQUESTED → ACCEPTED` 또는 `REQUESTED → REJECTED`입니다.
+- 수락 전에 두 사용자의 수락된 친구 수를 조회합니다. 사용자 쌍 락의 적용 범위는 신청 API입니다.
+
+## 실행 및 테스트
+
+**현재 빌드 상태**  
+[FriendServiceImpl.java](src/main/java/com/apr/aprbackendassignment/service/impl/FriendServiceImpl.java)의 `requestFriend`에 선언되지 않은 `currentUserId`, `targetUserId` 참조가 있습니다. 아래는 컴파일 문제를 해결한 뒤 사용할 기본 실행 환경입니다.
+
+1. JDK 21, H2 TCP 서버, Redis를 준비합니다. 기본 연결은 H2 `jdbc:h2:tcp://localhost/~/apr`, Redis `localhost:6379`입니다.
+2. [애플리케이션 설정](src/main/resources/application.yaml)을 로컬 환경에 맞추고, 조회에 사용할 ID 1과 요청 대상 사용자를 H2에 준비합니다. [H2 스키마 참고](sql/schema.sql)
+3. 아래 명령으로 실행한 뒤 [Swagger UI](http://localhost:8080/swagger-ui.html)를 엽니다.
+
+```bash
+./gradlew bootRun
+```
+
+Windows PowerShell에서는 `.\gradlew.bat bootRun`을 사용합니다.
+
+컴파일 문제를 해결하고 위 의존성을 준비한 뒤 `./gradlew test`로 테스트를 실행합니다. Windows에서는 `.\gradlew.bat test`를 사용합니다.
+
+- [FriendServiceImplTest.java](src/test/java/com/apr/aprbackendassignment/service/impl/FriendServiceImplTest.java)에 목록 조회, 신청·수락·거절, 요청 제한, A→B/B→A 동시 신청 시나리오가 있습니다. 테스트는 H2·Redis와 일부 고정 사용자·요청 데이터에 의존합니다.
+- 기존 관계를 발견하면 먼저 예외를 던지므로 거절 후 재신청을 처리하는 하위 분기에는 도달하지 않습니다.
+
+## 상세 자료
+
+### API
+
+| 메서드 | 경로 | 입력 |
+| --- | --- | --- |
+| GET | `/api/friends` | 페이지·정렬 조건 |
+| GET | `/api/friends/requests` | `window` 1d / 7d / 30d / 90d / over, 페이지·정렬 조건 |
+| POST | `/api/friends/request` | `X-User-Id` 헤더, JSON `targetUserId` |
+| POST | `/api/friends/accept/{requestId}` | `X-User-Id` 헤더, 요청 UUID |
+| POST | `/api/friends/reject/{requestId}` | `X-User-Id` 헤더, 요청 UUID |
+
+목록 API는 사용자 ID 1을 기준으로 조회합니다. 변경 API의 `X-User-Id`는 로컬 예제의 사용자 식별값입니다.
+
+<details>
+<summary>기존 아키텍처 구성도</summary>
+
+![기존 친구 관리 아키텍처](architecture.png)
+
+</details>
