@@ -36,7 +36,7 @@ Java 21, Spring Boot 3.5.9, Gradle, Spring Data JPA, H2, Redis/Redisson, springd
 
 초기 구조에서는 서비스 트랜잭션이 커밋되기 전에 락이 해제될 수 있었습니다. DB 유니크 제약의 대상은 `(requester_id, receiver_id)`입니다. A→B와 B→A는 컬럼 값의 순서가 다르므로 이 제약만으로 두 방향을 하나의 관계로 취급하기 어렵습니다. [RedisLockUtil.java](src/main/java/com/apr/aprbackendassignment/util/RedisLockUtil.java)은 작은 ID를 앞에 둔 `lock:friendship:{minId}:{maxId}` 키를 만들고, 서비스는 두 방향에서 기존 관계를 조회합니다.
 
-[FriendRequestFacade.java](src/main/java/com/apr/aprbackendassignment/util/FriendRequestFacade.java)는 트랜잭션 서비스 호출 전에 락을 획득하고, 호출이 반환되면 `finally`에서 소유 중인 락을 해제합니다. 신청 트랜잭션의 커밋·롤백을 락 해제보다 앞에 두는 구조입니다. 락 대기 시간은 5초, 임대 시간은 10초입니다. [동시 신청 테스트](src/test/java/com/apr/aprbackendassignment/service/impl/FriendServiceImplTest.java)는 두 방향의 신청을 동시에 호출합니다. 현재 단언은 한 사용자가 포함된 대기 요청 수를 확인합니다.
+[FriendRequestFacade.java](src/main/java/com/apr/aprbackendassignment/util/FriendRequestFacade.java)는 트랜잭션 서비스 호출 전에 락을 획득하고, 호출이 반환되면 `finally`에서 소유 중인 락을 해제합니다. 신청 트랜잭션의 커밋·롤백을 락 해제보다 앞에 두는 구조입니다. 락 대기 시간은 5초, 임대 시간은 10초입니다. [동시 신청 테스트](src/test/java/com/apr/aprbackendassignment/service/impl/FriendServiceImplTest.java)는 A→B와 B→A 요청을 동시에 보낸 뒤, 사용자 A가 보냈거나 받은 대기 요청이 총 1건인지 확인합니다.
 
 ### 요청 제한과 관계 상태
 
